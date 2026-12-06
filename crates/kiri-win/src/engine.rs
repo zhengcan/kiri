@@ -90,6 +90,8 @@ struct PageCmd {
     path: String,
     #[serde(default)]
     value: Value,
+    #[serde(default)]
+    prefix: String,
 }
 
 /// What the engine needs from the rest of kiri-win.
@@ -2086,9 +2088,19 @@ fn on_message_with(msg: &str, spawn_builds_fn: fn(), ready_bg: fn()) {
                 .to_string());
             });
         }
-        // The store lives in WSL, so a layer's files can't be read from here.
+        // One layer's file changes, read by the engine in WSL (crate::scan).
         "layerfiles" => {
-            emit(json!({"type": "layerfiles", "name": c.name, "digest": c.source, "error": "layer contents unavailable"}).to_string());
+            crate::win::spawn_logged("kiri-layer-files", move || {
+                let classify = c.id == "1";
+                emit(match crate::scan::layer_files(&c.name, &c.source, classify, &c.prefix) {
+                    Ok(mut l) => {
+                        l["type"] = "layerfiles".into();
+                        l
+                    }
+                    Err(e) => json!({"type": "layerfiles", "name": c.name, "digest": c.source, "prefix": c.prefix, "classified": classify, "error": e.to_string()}),
+                }
+                .to_string());
+            });
         }
         // Security: scan an image (name or ID) with Grype, or show its last scan.
         "scan" => {

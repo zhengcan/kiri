@@ -78,6 +78,22 @@ pub fn image_layers(name: &str) -> io::Result<Value> {
     Ok(get("layers", name, None)?.json())
 }
 
+/// One layer's file changes, as the Mac's `builds::layer_files`: the engine in WSL reads its store.
+pub fn layer_files(name: &str, digest: &str, classify: bool, prefix: &str) -> io::Result<Value> {
+    let path = format!(
+        "/kiri/images/layer-files?name={}&digest={}&classify={}&prefix={}",
+        path_escape(name),
+        path_escape(digest),
+        if classify { "1" } else { "0" },
+        path_escape(prefix)
+    );
+    let r = client::request_with("GET", &path, None, true)?;
+    if !r.ok() {
+        return Err(failed(&r));
+    }
+    Ok(r.json())
+}
+
 /// Scans the image; `progress(phase, percent)` as the Mac's scan::scan.
 pub fn scan(name: &str, progress: &mut dyn FnMut(&str, u8)) -> io::Result<Value> {
     let mut end = None;
