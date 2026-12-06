@@ -19,6 +19,7 @@ pub struct Change {
     pub path: String,
     pub size: u64,
     pub status: Status,
+    pub dir: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +38,7 @@ pub fn quick(layer: &LayerIndex) -> Vec<Change> {
         .map(|e| Change {
             path: e.path.clone(),
             size: e.size,
+            dir: e.dir,
             status: if e.whiteout {
                 Status::Removed
             } else if e.dir {
@@ -51,7 +53,7 @@ pub fn quick(layer: &LayerIndex) -> Vec<Change> {
 type Merged = BTreeMap<String, (u64, bool)>;
 
 /// Removes `path` and everything under `path/`, returning what was removed.
-fn remove_prefix(set: &mut Merged, path: &str, include_self: bool) -> Vec<(String, u64)> {
+fn remove_prefix(set: &mut Merged, path: &str, include_self: bool) -> Vec<(String, u64, bool)> {
     let dir = format!("{path}/");
     let mut keys: Vec<String> = set
         .range(dir.clone()..)
@@ -63,13 +65,13 @@ fn remove_prefix(set: &mut Merged, path: &str, include_self: bool) -> Vec<(Strin
     }
     keys.into_iter()
         .map(|k| {
-            let size = set.remove(&k).map(|v| v.0).unwrap_or(0);
-            (k, size)
+            let (size, dir) = set.remove(&k).unwrap_or((0, false));
+            (k, size, dir)
         })
         .collect()
 }
 
-fn apply(set: &mut Merged, e: &Entry) -> Vec<(String, u64)> {
+fn apply(set: &mut Merged, e: &Entry) -> Vec<(String, u64, bool)> {
     if e.whiteout {
         remove_prefix(set, &e.path, true)
     } else if e.opaque {
@@ -89,17 +91,17 @@ pub fn classify(lower: &[&LayerIndex], layer: &LayerIndex) -> Vec<Change> {
     }
     let mut out = Vec::new();
     for e in layer.entries.iter().filter(|e| e.whiteout || e.opaque) {
-        for (path, size) in apply(&mut merged, e) {
-            out.push(Change { path, size, status: Status::Removed });
+        for (path, size, dir) in apply(&mut merged, e) {
+            out.push(Change { path, size, status: Status::Removed, dir });
         }
     }
-    for e in layer.entries.iter().filter(|e| !e.whiteout && !e.opaque) {
+    for e in layer.entries.iter().filter(|e| !e.whiteout) {
         let status = match merged.get(&e.path) {
             Some(_) if e.dir => Status::Meta,
             Some(_) => Status::Modified,
             None => Status::Added,
         };
-        out.push(Change { path: e.path.clone(), size: e.size, status });
+        out.push(Change { path: e.path.clone(), size: e.size, status, dir: e.dir });
     }
     out
 }
@@ -116,12 +118,13 @@ pub fn fold(changes: &[Change], prefix: &str) -> Vec<Row> {
     let base = if prefix.is_empty() { String::new() } else { format!("{prefix}/") };
     let mut groups: BTreeMap<String, Group> = BTreeMap::new();
     let mut meta = Row {
-        path: format!("{prefix}/(metadata)"),
+        path: if prefix.is_empty() { "(metadata)".to_string() } else { format!("{prefix}/(metadata)") },
         size: 0,
         status: Status::Meta,
         folded: true,
         count: 0,
     };
+    let mut meta_leaves: Vec<&Change> = Vec::new();
     for c in changes {
         let Some(rest) = c.path.strip_prefix(&base) else { continue };
         if rest.is_empty() {
@@ -132,8 +135,7 @@ pub fn fold(changes: &[Change], prefix: &str) -> Vec<Row> {
             None => (rest, false),
         };
         if c.status == Status::Meta && !deeper {
-            meta.size += c.size;
-            meta.count += 1;
+            meta_leaves.push(c);
             continue;
         }
         let g = groups.entry(name.to_string()).or_insert(Group {
@@ -144,7 +146,9 @@ pub fn fold(changes: &[Change], prefix: &str) -> Vec<Row> {
             deeper: false,
         });
         g.size += c.size;
-        g.count += 1;
+        if !c.dir {
+            g.count += 1;
+        }
         if deeper {
             g.deeper = true;
             if c.status != Status::Meta && !g.statuses.contains(&c.status) {
@@ -152,10 +156,22 @@ pub fn fold(changes: &[Change], prefix: &str) -> Vec<Row> {
             }
         } else {
             g.exact = Some(c.status);
-            if !g.statuses.contains(&c.status) {
+            if c.status != Status::Meta && !g.statuses.contains(&c.status) {
                 g.statuses.push(c.status);
             }
         }
+    }
+    let mut meta_seen = false;
+    for c in meta_leaves {
+        let name = &c.path[base.len()..];
+        if groups.get(name).is_some_and(|g| g.deeper) {
+            continue;
+        }
+        meta.size += c.size;
+        if !c.dir {
+            meta.count += 1;
+        }
+        meta_seen = true;
     }
     let mut rows = Vec::new();
     for (name, g) in groups {
@@ -168,7 +184,7 @@ pub fn fold(changes: &[Change], prefix: &str) -> Vec<Row> {
         };
         rows.push(Row { path, size: g.size, status, folded, count: g.count });
     }
-    if meta.count > 0 {
+    if meta_seen {
         rows.push(meta);
     }
     rows.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
@@ -196,7 +212,7 @@ mod tests {
         LayerIndex { entries }
     }
     fn ch(path: &str, size: u64, status: Status) -> Change {
-        Change { path: path.into(), size, status }
+        Change { path: path.into(), size, status, dir: false }
     }
     fn st(cs: &[Change], p: &str) -> Status {
         cs.iter().find(|c| c.path == p).unwrap().status
@@ -237,7 +253,7 @@ mod tests {
         let cs = classify(&[&l], &top);
         assert_eq!(st(&cs, "x/old"), Status::Removed);
         assert_eq!(st(&cs, "x/new"), Status::Added);
-        assert!(cs.iter().all(|c| c.path != "x"));
+        assert_eq!(st(&cs, "x"), Status::Meta);
     }
 
     #[test]
@@ -255,6 +271,32 @@ mod tests {
         let rows = fold(&cs, "");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0], Row { path: "a".into(), size: 3, status: Status::Added, folded: true, count: 2 });
+    }
+
+    #[test]
+    fn fold_meta_dir_with_added_children_folds_as_added() {
+        let cs = vec![
+            Change { path: "a".into(), size: 0, status: Status::Meta, dir: true },
+            ch("a/x", 1, Status::Added),
+            ch("a/y", 2, Status::Added),
+        ];
+        let rows = fold(&cs, "");
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].status, rows[0].folded, rows[0].count), (Status::Added, true, 2));
+    }
+
+    #[test]
+    fn fold_counts_files_only() {
+        let dc = |p: &str| Change { path: p.into(), size: 0, status: Status::Added, dir: true };
+        let cs = vec![
+            dc("a"), dc("a/s1"), dc("a/s2"),
+            ch("a/s1/f1", 1, Status::Added),
+            ch("a/s1/f2", 1, Status::Added),
+            ch("a/s2/f3", 1, Status::Added),
+        ];
+        let rows = fold(&cs, "");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].count, 3);
     }
 
     #[test]
@@ -291,7 +333,7 @@ mod tests {
         ];
         let rows = fold(&cs, "");
         let paths: Vec<_> = rows.iter().map(|r| r.path.as_str()).collect();
-        assert_eq!(paths, vec!["big", "small", "/(metadata)"]);
+        assert_eq!(paths, vec!["big", "small", "(metadata)"]);
         let m = rows.last().unwrap();
         assert!(m.folded && m.count == 2 && m.status == Status::Meta);
         let sub = fold(&[ch("p/m", 0, Status::Meta)], "p");

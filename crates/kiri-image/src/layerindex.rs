@@ -44,7 +44,7 @@ pub fn build(blob: &Path) -> io::Result<LayerIndex> {
     let format = diffid::sniff(blob)?;
     let reader = kiri_zstd::tar_reader(format, BufReader::new(File::open(blob)?));
     let mut archive = tar::Archive::new(reader);
-    let mut map = std::collections::BTreeMap::new();
+    let mut map: std::collections::BTreeMap<String, Entry> = std::collections::BTreeMap::new();
     for entry in archive.entries()? {
         let entry = entry?;
         let raw = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
@@ -65,6 +65,12 @@ pub fn build(blob: &Path) -> io::Result<LayerIndex> {
             let dir = entry.header().entry_type().is_dir();
             Entry { path, size: entry.header().size().unwrap_or(0), dir, whiteout: false, opaque: false }
         };
+        let opaque = e.opaque || map.get(&e.path).is_some_and(|o| o.opaque);
+        let mut e = match map.get(&e.path) {
+            Some(old) if e.opaque && old.dir => old.clone(),
+            _ => e,
+        };
+        e.opaque = opaque;
         map.insert(e.path.clone(), e);
     }
     Ok(LayerIndex { entries: map.into_values().collect() })
@@ -161,6 +167,27 @@ mod tests {
             b.append_data(&mut h, p, *data).unwrap();
         }
         b.into_inner().unwrap()
+    }
+
+    fn index_of(items: &[(&str, &[u8], bool)]) -> LayerIndex {
+        let dir = scratch("opq");
+        let blob = dir.join("l.tar");
+        fs::write(&blob, make_tar(items)).unwrap();
+        build(&blob).unwrap()
+    }
+
+    #[test]
+    fn opaque_marker_after_dir_entry_keeps_both() {
+        let idx = index_of(&[("d/", b"", true), ("d/.wh..wh..opq", b"", false)]);
+        assert_eq!(idx.entries.len(), 1);
+        assert!(idx.entries[0].dir && idx.entries[0].opaque);
+    }
+
+    #[test]
+    fn opaque_marker_before_dir_entry_keeps_both() {
+        let idx = index_of(&[("d/.wh..wh..opq", b"", false), ("d/", b"", true)]);
+        assert_eq!(idx.entries.len(), 1);
+        assert!(idx.entries[0].dir && idx.entries[0].opaque);
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
