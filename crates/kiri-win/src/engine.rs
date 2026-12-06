@@ -2086,6 +2086,10 @@ fn on_message_with(msg: &str, spawn_builds_fn: fn(), ready_bg: fn()) {
                 .to_string());
             });
         }
+        // The store lives in WSL, so a layer's files can't be read from here.
+        "layerfiles" => {
+            emit(json!({"type": "layerfiles", "name": c.name, "digest": c.source, "error": "layer contents unavailable"}).to_string());
+        }
         // Security: scan an image (name or ID) with Grype, or show its last scan.
         "scan" => {
             crate::win::spawn_logged("kiri-scan", move || {

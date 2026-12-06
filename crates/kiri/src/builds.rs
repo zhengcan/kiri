@@ -735,6 +735,52 @@ pub fn image_layers(name: &str) -> io::Result<Value> {
     Ok(json!({"name": name, "images": [image(&manifest, &config, Some(&i.platform))], "materials": []}))
 }
 
+/// The files a layer of a stored image changes, folded to one level under
+/// `prefix`. Unclassified, a path is told only by whether it is a whiteout or
+/// not; classified, it is compared with the layers below it.
+#[cfg(not(windows))]
+pub fn layer_files(name: &str, digest: &str, classify: bool, prefix: &str) -> io::Result<Value> {
+    let store = kiri_image::Store::open(kiri_image::Store::default_root()?)?;
+    layer_files_in(&store, name, digest, classify, prefix)
+}
+
+#[cfg(not(windows))]
+fn layer_files_in(store: &kiri_image::Store, name: &str, digest: &str, classify: bool, prefix: &str) -> io::Result<Value> {
+    use kiri_image::layerdiff::{self, Status};
+    const MAX_ROWS: usize = 5000;
+    let unavailable = || io::Error::other("layer contents unavailable");
+    let (image, _, _, _pins) = stored_pinned(store, name)?;
+    let at = image.layers.iter().position(|l| l.digest == digest).ok_or_else(unavailable)?;
+    let layer = kiri_image::layerindex::load_or_build(store, digest).map_err(|_| unavailable())?;
+    let changes = if classify {
+        let lower = image.layers[..at]
+            .iter()
+            .map(|l| kiri_image::layerindex::load_or_build(store, &l.digest).map_err(|_| unavailable()))
+            .collect::<io::Result<Vec<_>>>()?;
+        let refs: Vec<_> = lower.iter().collect();
+        layerdiff::classify(&refs, &layer)
+    } else {
+        layerdiff::quick(&layer)
+    };
+    let mut rows = layerdiff::fold(&changes, prefix);
+    let truncated = rows.len() > MAX_ROWS;
+    rows.truncate(MAX_ROWS);
+    let files: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let status = match r.status {
+                Status::Changed => "changed",
+                Status::Added => "added",
+                Status::Modified => "modified",
+                Status::Removed => "removed",
+                Status::Meta => "meta",
+            };
+            json!({"path": r.path, "size": r.size, "status": status, "folded": r.folded, "count": r.count})
+        })
+        .collect();
+    Ok(json!({"name": name, "digest": digest, "files": files, "truncated": truncated, "classified": classify}))
+}
+
 /// An image in the store by name or ID, with a manifest made from its layers
 /// and its config.
 #[cfg(not(windows))]
@@ -1010,6 +1056,104 @@ fn failure(what: &str, stderr: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    mod layer_files_tests {
+        use super::super::*;
+        use std::io::Write;
+
+        fn tar_of(items: &[(&str, &[u8])]) -> Vec<u8> {
+            let mut b = tar::Builder::new(Vec::new());
+            for (p, data) in items {
+                let mut h = tar::Header::new_gnu();
+                h.set_size(data.len() as u64);
+                h.set_mode(0o644);
+                h.set_cksum();
+                b.append_data(&mut h, p, *data).unwrap();
+            }
+            b.into_inner().unwrap()
+        }
+
+        fn blob(store: &kiri_image::Store, bytes: &[u8]) -> (String, u64) {
+            let mut ing = store.ingest().unwrap();
+            ing.write_all(bytes).unwrap();
+            ing.finish().unwrap()
+        }
+
+        /// A store with image `t:1` of the given layers; returns their digests.
+        fn store_with(tag: &str, layers: &[Vec<u8>]) -> (kiri_image::Store, Vec<String>, std::path::PathBuf) {
+            let root = std::env::temp_dir().join(format!("kiri-layerfiles-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let store = kiri_image::Store::open(&root).unwrap();
+            let (config, _) = blob(&store, b"{}");
+            let ls: Vec<_> = layers
+                .iter()
+                .map(|b| {
+                    let (d, s) = blob(&store, b);
+                    kiri_image::store::Layer::new(d, s, "application/vnd.oci.image.layer.v1.tar".into())
+                })
+                .collect();
+            let digests = ls.iter().map(|l| l.digest.clone()).collect();
+            store
+                .put_image(kiri_image::Image {
+                    mirror: None,
+                    name: "t:1".into(),
+                    digest: "sha256:manifest".into(),
+                    index_digest: None,
+                    config_digest: config,
+                    size: ls.iter().map(|l| l.size).sum(),
+                    layers: ls,
+                    platform: "linux/amd64".into(),
+                    created: String::new(),
+                    pulled_at: 0,
+                    config: Default::default(),
+                })
+                .unwrap();
+            (store, digests, root)
+        }
+
+        fn row<'a>(v: &'a Value, path: &str) -> &'a Value {
+            v["files"].as_array().unwrap().iter().find(|f| f["path"] == path).unwrap_or_else(|| panic!("no {path} in {v}"))
+        }
+
+        #[test]
+        fn layer_files_quick_lists_without_classifying() {
+            let (store, d, root) = store_with("quick", &[tar_of(&[("a", b"x")]), tar_of(&[("a", b"yy"), ("b", b"z")])]);
+            let v = layer_files_in(&store, "t:1", &d[1], false, "").unwrap();
+            assert_eq!(v["classified"], false);
+            assert_eq!(row(&v, "a")["status"], "changed");
+            assert_eq!(row(&v, "b")["status"], "changed");
+            let _ = std::fs::remove_dir_all(root);
+        }
+
+        #[test]
+        fn layer_files_classify_splits_added_modified() {
+            let (store, d, root) = store_with("classify", &[tar_of(&[("a", b"x")]), tar_of(&[("a", b"yy"), ("b", b"z")])]);
+            let v = layer_files_in(&store, "t:1", &d[1], true, "").unwrap();
+            assert_eq!(v["classified"], true);
+            assert_eq!(row(&v, "a")["status"], "modified");
+            assert_eq!(row(&v, "b")["status"], "added");
+            let _ = std::fs::remove_dir_all(root);
+        }
+
+        #[test]
+        fn layer_files_unknown_digest_is_error() {
+            let (store, _, root) = store_with("unknown", &[tar_of(&[("a", b"x")])]);
+            let e = layer_files_in(&store, "t:1", &format!("sha256:{}", "9".repeat(64)), false, "").unwrap_err();
+            assert_eq!(e.to_string(), "layer contents unavailable");
+            let _ = std::fs::remove_dir_all(root);
+        }
+
+        #[test]
+        fn layer_files_prefix_returns_next_level() {
+            let items: Vec<(String, &[u8])> = (0..3).flat_map(|i| (0..2).map(move |j| (format!("d/s{i}/f{j}"), &b"x"[..]))).collect();
+            let refs: Vec<(&str, &[u8])> = items.iter().map(|(p, b)| (p.as_str(), *b)).collect();
+            let (store, d, root) = store_with("prefix", &[tar_of(&refs)]);
+            let v = layer_files_in(&store, "t:1", &d[0], false, "d").unwrap();
+            assert!(v["files"].as_array().unwrap().iter().all(|f| f["path"].as_str().unwrap().starts_with("d/")), "{v}");
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
 
     /// A follower that never exits (a running build's `history logs`, its
     /// plugin a child of docker) gives what it printed and is gone (#923).

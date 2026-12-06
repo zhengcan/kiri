@@ -129,6 +129,9 @@ struct PageCmd {
     name: String,
     #[serde(default)]
     source: String,
+    /// A directory in a layer (`layerfiles`).
+    #[serde(default)]
+    prefix: String,
     /// A container's ID, or a share's number: the page sends either as text
     /// or as a number.
     #[serde(default, deserialize_with = "text_or_number")]
@@ -3023,6 +3026,20 @@ fn handle_with(
                         l
                     }
                     Err(e) => serde_json::json!({"type": "imagelayers", "name": name, "error": e.to_string()}),
+                }.to_string())
+            });
+            Ok(())
+        }
+        // Images → the files one layer changes.
+        "layerfiles" => {
+            let (name, digest, classify, prefix) = (msg.name, msg.source, msg.id == "1", msg.prefix);
+            std::thread::spawn(move || {
+                emit(match crate::builds::layer_files(&name, &digest, classify, &prefix) {
+                    Ok(mut l) => {
+                        l["type"] = "layerfiles".into();
+                        l
+                    }
+                    Err(e) => serde_json::json!({"type": "layerfiles", "name": name, "digest": digest, "error": e.to_string()}),
                 }.to_string())
             });
             Ok(())
