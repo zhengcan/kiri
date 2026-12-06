@@ -15,6 +15,7 @@ pub mod diffid;
 pub mod fault;
 pub mod jsonfile;
 #[cfg(not(windows))]
+pub mod layerdiff;
 pub mod layerindex;
 pub mod mirror;
 mod proc;
