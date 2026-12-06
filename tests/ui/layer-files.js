@@ -121,4 +121,17 @@ t("a stale reply for another image name is ignored", () => {
   kiri.on(lf({ files: quick }));
   eq(rowsOf().length, 3, "own reply lands");
 });
+t("a classify-phase error: no endless Analyzing…, rows stay, re-open re-asks classify", () => {
+  fresh();
+  kiri.on(lf({ files: quick }));
+  kiri.on(lf({ classified: true, error: "layer contents unavailable" }));
+  const txt = () => document.querySelector("#content .lf-panel").textContent;
+  eq([txt().includes("Analyzing…"), txt().includes("Layer contents unavailable"), rowsOf().length], [false, true, 3], "notice above rows");
+  layerRow(DG).click(); layerRow(DG).click();
+  const m = sent[sent.length - 1];
+  eq([m.cmd, m.id, m.prefix], ["layerfiles", "1", ""], "classify asked again");
+  kiri.on(lf({ classified: true, files: [{ path: "etc", size: 300, status: "added", folded: true, count: 3 }] }));
+  eq(rowsOf()[0].querySelector(".lf-st").textContent, "Added", "updated");
+  eq(document.querySelector('#content .lf-panel [data-lff="added"]').disabled, false, "chip enabled");
+});
 report(R);

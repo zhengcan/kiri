@@ -7703,8 +7703,8 @@ function lfPanel(d) {
     }).join("");
     return out + (shown.length > cap ? `<button class="lf-more" data-lfd="${esc(d)}" data-lfmore="${esc(prefix)}">${tr("Show more")}</button>` : "");
   };
-  const body = f.err ? `<p class="bl-none">${esc(f.err === "layer contents unavailable" ? tr("Layer contents unavailable") : f.err)}</p>`
-    : f.rows ? list("", 0) + (f.truncated ? `<span class="muted">${tr("Only the first entries are shown.")}</span>` : "") : "";
+  const note = f.err ? `<p class="bl-none">${esc(f.err === "layer contents unavailable" ? tr("Layer contents unavailable") : f.err)}</p>` : "";
+  const body = note + (f.rows ? list("", 0) + (f.truncated ? `<span class="muted">${tr("Only the first entries are shown.")}</span>` : "") : "");
   return `<div class="lf-panel" data-key="lf-${esc(d)}"><div class="lf-bar">${chip("", tr("All"))}${chip("added", tr("Added"))}${chip("modified", tr("Modified"))}${chip("removed", tr("Removed"))}${!f.classified && !f.err ? `<span class="muted">${tr("Analyzing…")}</span>` : ""}</div>${body}</div>`;
 }
 
@@ -7723,7 +7723,7 @@ document.addEventListener("click", (ev) => {
   else if ((el = t("[data-lf]")) && !t(".lf-panel")) {
     const d = el.dataset.lf, f = lfState(d, el.dataset.lfname) || (ui.lf[d] = { name: el.dataset.lfname, rows: null, classified: false, filter: "", open: new Set(), kids: Object.create(null), limit: Object.create(null), kerr: Object.create(null), shown: false, err: "" });
     f.shown = !f.shown; f.err = "";
-    if (f.shown && !f.rows) lfAsk(d, "", false);
+    if (f.shown && (!f.rows || !f.classified)) lfAsk(d, "", !!f.rows);
     lfRedraw();
   }
 });
