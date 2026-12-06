@@ -39,7 +39,7 @@ t("classified reply updates status in place without reordering rows", () => {
     { path: "etc", size: 300, status: "added", folded: true, count: 3 },
     { path: "(metadata)", size: 0, status: "meta", folded: true, count: 0 }] }));
   const r = rowsOf();
-  eq(r.map((x) => x.querySelector(".lf-st").textContent), ["Added", "Modified", "Metadata changed"], "statuses, same order");
+  eq(r.map((x) => x.querySelector(".lf-st").textContent), ["Added", "Edited", "Metadata changed"], "statuses, same order");
   eq(document.querySelector("#content .lf-panel").textContent.includes("Analyzing…"), false, "hint gone");
 });
 t("folded row expands via prefix request", () => {
