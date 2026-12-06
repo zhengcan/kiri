@@ -32,10 +32,17 @@ pub struct LayerIndex {
 
 fn normalize(raw: &str) -> String {
     let mut p = raw;
-    while let Some(rest) = p.strip_prefix("./") {
-        p = rest;
+    loop {
+        let rest = p.trim_start_matches('/');
+        match rest.strip_prefix("./") {
+            Some(r) => p = r,
+            None => {
+                p = rest;
+                break;
+            }
+        }
     }
-    p.trim_end_matches('/').trim_start_matches('/').to_string()
+    p.trim_end_matches('/').to_string()
 }
 
 /// Lists the entries of the layer tar at `blob`, sorted by path; of
@@ -137,11 +144,12 @@ pub fn load_or_build(store: &Store, digest: &str) -> io::Result<LayerIndex> {
         return Ok(index);
     }
     let index = build(&store.blob_path(digest)?)?;
-    if let Some(dir) = cache.parent() {
-        fs::create_dir_all(dir)?;
-    }
     // A cache that cannot be written is only a missed optimisation.
-    let _ = jsonfile::replace(&cache, &encode(VERSION, &index)?, Durable::Later);
+    if let (Some(dir), Ok(bytes)) = (cache.parent(), encode(VERSION, &index)) {
+        if fs::create_dir_all(dir).is_ok() {
+            let _ = jsonfile::replace(&cache, &bytes, Durable::Later);
+        }
+    }
     Ok(index)
 }
 
@@ -149,13 +157,12 @@ pub fn load_or_build(store: &Store, digest: &str) -> io::Result<LayerIndex> {
 mod tests {
     use super::*;
 
-    fn header(path: &str, size: u64, ty: tar::EntryType) -> tar::Header {
+    fn header(size: u64, ty: tar::EntryType) -> tar::Header {
         let mut h = tar::Header::new_gnu();
         h.set_entry_type(ty);
         h.set_size(size);
         h.set_mode(0o644);
         h.set_cksum();
-        let _ = path;
         h
     }
 
@@ -163,7 +170,7 @@ mod tests {
         let mut b = tar::Builder::new(Vec::new());
         for (p, data, dir) in items {
             let ty = if *dir { tar::EntryType::Directory } else { tar::EntryType::Regular };
-            let mut h = header(p, data.len() as u64, ty);
+            let mut h = header(data.len() as u64, ty);
             b.append_data(&mut h, p, *data).unwrap();
         }
         b.into_inner().unwrap()
@@ -223,6 +230,21 @@ mod tests {
         let t = make_tar(&[("./d/", b"", true), ("./d/x", b"1", false)]);
         let i = build(&write_blob("norm", &t)).unwrap();
         assert_eq!(paths(&i), ["d", "d/x"]);
+    }
+
+    #[test]
+    fn build_normalizes_repeated_slashes() {
+        let t = make_tar(&[(".//x", b"1", false), ("./a//b", b"1", false), ("././/y", b"1", false)]);
+        let i = build(&write_blob("slashes", &t)).unwrap();
+        assert_eq!(paths(&i), ["a/b", "x", "y"]);
+    }
+
+    #[test]
+    fn load_or_build_survives_unwritable_cache_dir() {
+        let (store, digest, _) = store_with_layer("nocache");
+        fs::write(store.root().join("layer-index"), b"not a dir").unwrap();
+        let i = load_or_build(&store, &digest).unwrap();
+        assert_eq!(paths(&i), ["f"]);
     }
 
     #[test]

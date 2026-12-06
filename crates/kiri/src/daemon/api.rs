@@ -285,11 +285,12 @@ fn route(req: &Request, engine: &Arc<Engine>, caller: &Caller, w: &mut UnixStrea
         // An image's page for kiri-win, whose window can't read the store
         // inside WSL: its layers and its Grype scans (crate::scan), as the
         // Mac's window reads them itself.
+        ("GET", "/kiri/images/layers") => return reply(w, crate::builds::image_layers(req.query("name").unwrap_or_default()).map_err(Error::Io), 200),
+        // One layer's file changes, read from the daemon's store.
         ("GET", "/kiri/images/layer-files") => {
             let q = |k| req.query(k).unwrap_or_default();
             return reply(w, crate::builds::layer_files(q("name"), q("digest"), q("classify") == "1", q("prefix")).map_err(Error::Io), 200);
         }
-        ("GET", "/kiri/images/layers") => return reply(w, crate::builds::image_layers(req.query("name").unwrap_or_default()).map_err(Error::Io), 200),
         ("POST", "/kiri/images/scan") => return image_scan(req, engine, w),
         ("GET", "/kiri/images/scans") => return reply(w, crate::scan::history(req.query("name").unwrap_or_default()).map_err(Error::Io), 200),
         ("GET", "/kiri/images/scan") => {
