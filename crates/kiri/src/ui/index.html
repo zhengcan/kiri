@@ -3020,7 +3020,7 @@ const VM = LINUX ? "Engine" : "Linux VM";
 const shareOn = () => !!(ui.status?.share ?? ui.status?.dev);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const ui = { lf: {}, acting: new Map(), gacting: new Map(), running: new Set(), launched: new Map(), runWatch: new Map(), need: null, probed: new Map(), probing: new Set(), why: new Map(), startErr: {}, fixed: null, openTab: null, listening: new Map(), starting: new Map(), scans: new Map(), scanf: { sev: "", fix: false, own: false }, view: "containers", vm: "stopped", containers: [], images: [], volumes: [], volSizes: {}, volSizesLoading: false, volSizesAt: 0, volSizesKey: "", volSizesInFlight: 0, networks: [], sort: { images: { key: "pulled", desc: true } }, filter: "", suffix: "kiri.localhost", collapsed: new Set(), res: null, resDraft: {}, storage: null, stErr: "", stReclaiming: false, stReclaimed: null, stPruning: false, stPruned: null, bset: null, bsetDraft: null, vmnet: null, shellPath: null, shellPathBusy: false, proxy: null, pxDraft: {}, rports: null, rpDraft: {}, rpAt: 0, regcfg: null, regBase: null, regDraft: { insecure: [], mirrors: [] }, regAdd: { insecure: "", mirrors: "" }, dockersock: null, sockTaking: false, ctxSwitching: false,
+const ui = { lf: Object.create(null), acting: new Map(), gacting: new Map(), running: new Set(), launched: new Map(), runWatch: new Map(), need: null, probed: new Map(), probing: new Set(), why: new Map(), startErr: {}, fixed: null, openTab: null, listening: new Map(), starting: new Map(), scans: new Map(), scanf: { sev: "", fix: false, own: false }, view: "containers", vm: "stopped", containers: [], images: [], volumes: [], volSizes: {}, volSizesLoading: false, volSizesAt: 0, volSizesKey: "", volSizesInFlight: 0, networks: [], sort: { images: { key: "pulled", desc: true } }, filter: "", suffix: "kiri.localhost", collapsed: new Set(), res: null, resDraft: {}, storage: null, stErr: "", stReclaiming: false, stReclaimed: null, stPruning: false, stPruned: null, bset: null, bsetDraft: null, vmnet: null, shellPath: null, shellPathBusy: false, proxy: null, pxDraft: {}, rports: null, rpDraft: {}, rpAt: 0, regcfg: null, regBase: null, regDraft: { insecure: [], mirrors: [] }, regAdd: { insecure: "", mirrors: "" }, dockersock: null, sockTaking: false, ctxSwitching: false,
   imp: { sources: null, source: null, inv: null, picked: { images: new Set(), volumes: new Set(), containers: new Set() }, steps: {}, running: false, summary: "" },
   upd: null, engineStale: null, staleHidden: false, restarting: null,
   forgeCheck: null, forgeUpdating: false, forgeUpdatingTarget: "", forgeCardHidden: false, forgeHiddenVer: "", forgeSnoozing: false, forgeJustUpdated: null,
@@ -7225,7 +7225,7 @@ function renderImages() {
 // An image's page: Images › name, with its layers and settings read from Kiri's store.
 function openImage(name) {
   ui.imgd = { name, layers: null };
-  ui.lf = {};
+  ui.lf = Object.create(null);
   send("imagelayers", { name });
   render();
 }
@@ -7652,9 +7652,9 @@ function layersView(L, plat, words) {
   const row = (l, i) => {
     const pct = Math.round(((l.size || 0) / big) * 100);
     const lfOn = l.digest && !l.empty;
-    return `<div class="bl-layer${l.empty ? " cfgline" : ""}${l.base ? " base" : ""}"${lfOn ? ` data-lf="${esc(l.digest)}" data-lfname="${esc(words.name || "")}" role="button" aria-expanded="${!!ui.lf[l.digest]?.shown}"` : ""} title="${esc(l.digest || tr("no layer: this line only changes the image's settings"))}">
+    return `<div class="bl-layer${l.empty ? " cfgline" : ""}${l.base ? " base" : ""}"${lfOn ? ` data-lf="${esc(l.digest)}" data-lfname="${esc(words.name || "")}" role="button" aria-expanded="${!!lfState(l.digest, words.name)?.shown}"` : ""} title="${esc(l.digest || tr("no layer: this line only changes the image's settings"))}">
       <span class="bl-ln muted">${i + 1}</span><span class="bl-by mono">${esc(l.by || tr("(no description)"))}</span>
-      ${l.empty ? `<span class="bl-lsz muted">${tr("settings")}</span>` : `<span class="bl-lsz"><span>${size(l.size)}</span><span class="track"><i style="width:${Math.max(2, pct)}%"></i></span></span>`}</div>${lfOn && ui.lf[l.digest]?.shown ? lfPanel(l.digest) : ""}`;
+      ${l.empty ? `<span class="bl-lsz muted">${tr("settings")}</span>` : `<span class="bl-lsz"><span>${size(l.size)}</span><span class="track"><i style="width:${Math.max(2, pct)}%"></i></span></span>`}</div>${lfOn && lfState(l.digest, words.name)?.shown ? lfPanel(l.digest) : ""}`;
   };
   const group = (title, note, rows) => rows.length ? `<div class="bl-lgroup"><div class="bl-lhead"><b>${title}</b><span class="muted">${note}</span></div>${rows.join("")}</div>` : "";
   const lines = im.layers.map((l, i) => ({ l, i }));
@@ -7684,6 +7684,7 @@ function layersView(L, plat, words) {
 // statuses, "1" for added/modified/removed against the layers below.
 const lfStatus = (s) => ({ changed: tr("Changed"), added: tr("Added"), modified: tr("Modified"), removed: tr("Removed"), meta: tr("Metadata changed") })[s] || s;
 function lfAsk(d, prefix, classify) { send("layerfiles", { name: ui.lf[d].name, source: d, id: classify ? "1" : "0", prefix }); }
+const lfState = (d, name) => ui.lf[d]?.name === name ? ui.lf[d] : null;
 function lfRedraw() { if (ui.view === "images") render(); else if (ui.view === "builds") renderBuilds(); }
 
 function lfPanel(d) {
@@ -7695,9 +7696,10 @@ function lfPanel(d) {
     const out = shown.slice(0, cap).map((r) => {
       const open = r.folded && r.count > 0 && f.open.has(r.path);
       const nm = r.path.slice(prefix ? prefix.length + 1 : 0) + (r.folded && r.count > 0 ? "/**" : "");
+      const kerr = open && f.kerr[r.path];
       return `<div class="lf-row" data-lfp="${esc(r.path)}"${r.folded && r.count > 0 ? ` data-lfx="${esc(d)}" aria-expanded="${open}"` : ""}>
         <span class="lf-name" style="padding-inline-start:${depth * 14}px" title="${esc(r.path)}">${r.folded && r.count > 0 ? (open ? "▾ " : "▸ ") : ""}${esc(nm)}</span>
-        <span class="lf-n">${r.folded && r.count > 0 ? trn(r.count, "{n} file", "{n} files") : ""}</span><span class="lf-sz">${size(r.size)}</span><span class="lf-st ${r.status}">${lfStatus(r.status)}</span></div>${open ? list(r.path, depth + 1) : ""}`;
+        <span class="lf-n">${r.folded && r.count > 0 ? trn(r.count, "{n} file", "{n} files") : ""}</span><span class="lf-sz">${size(r.size)}</span><span class="lf-st ${r.status}">${lfStatus(r.status)}</span></div>${kerr ? `<p class="bl-none">${esc(kerr === "layer contents unavailable" ? tr("Layer contents unavailable") : kerr)}</p>` : ""}${open ? list(r.path, depth + 1) : ""}`;
     }).join("");
     return out + (shown.length > cap ? `<button class="lf-more" data-lfd="${esc(d)}" data-lfmore="${esc(prefix)}">${tr("Show more")}</button>` : "");
   };
@@ -7713,14 +7715,15 @@ document.addEventListener("click", (ev) => {
   else if ((el = t("[data-lfmore]"))) { const f = ui.lf[el.dataset.lfd], p = el.dataset.lfmore; f.limit[p] = (f.limit[p] || 100) + 100; lfRedraw(); }
   else if ((el = t("[data-lfx]"))) {
     const f = ui.lf[el.dataset.lfx], p = el.dataset.lfp;
+    delete f.kerr[p];
     if (f.open.has(p)) f.open.delete(p);
     else { f.open.add(p); if (!f.kids[p]) lfAsk(el.dataset.lfx, p, f.classified); }
     lfRedraw();
   }
   else if ((el = t("[data-lf]")) && !t(".lf-panel")) {
-    const d = el.dataset.lf, f = ui.lf[d] || (ui.lf[d] = { name: el.dataset.lfname, rows: null, classified: false, filter: "", open: new Set(), kids: {}, limit: {}, shown: false, err: "" });
-    f.shown = !f.shown;
-    if (f.shown && !f.rows && !f.err) lfAsk(d, "", false);
+    const d = el.dataset.lf, f = lfState(d, el.dataset.lfname) || (ui.lf[d] = { name: el.dataset.lfname, rows: null, classified: false, filter: "", open: new Set(), kids: Object.create(null), limit: Object.create(null), kerr: Object.create(null), shown: false, err: "" });
+    f.shown = !f.shown; f.err = "";
+    if (f.shown && !f.rows) lfAsk(d, "", false);
     lfRedraw();
   }
 });
@@ -9958,8 +9961,9 @@ window.kiri = {
       case "scanhistory": { const x = ui.scans.get(e.name) || {}; x.history = e.scans || []; x.histErr = e.error || null; ui.scans.set(e.name, x); rerenderScan(); break; }
       case "layerfiles": {
         const f = ui.lf[e.digest];
-        if (!f) break;
-        if (e.error) { f.err = e.error; lfRedraw(); break; }
+        if (!f || e.name !== f.name) break;
+        if (e.error) { if (e.prefix) f.kerr[e.prefix] = e.error; else f.err = e.error; lfRedraw(); break; }
+        delete f.kerr[e.prefix || ""];
         const p = e.prefix || "", cur = p ? f.kids[p] : f.rows;
         if (e.classified && !cur && !p) break;
         if (cur && !e.classified && f.classified) break;

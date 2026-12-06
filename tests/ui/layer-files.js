@@ -77,4 +77,48 @@ t("error reply shows layer contents unavailable", () => {
   kiri.on({ type: "layerfiles", name: "app:1", digest: DG, prefix: "", classified: false, error: "layer contents unavailable" });
   eq(document.querySelector("#content .lf-panel").textContent.includes("Layer contents unavailable"), true, "message");
 });
+const fresh = () => {
+  openImage("app:1");
+  kiri.on({ type: "imagelayers", name: "app:1", images: [{ platform: "linux/arm64", size: 5e6, config: {}, layers: [{ by: "COPY app", size: 1e6, digest: DG }] }] });
+  layerRow(DG).click();
+};
+t("folded dirs named like Object.prototype members expand without throwing", () => {
+  fresh();
+  const names = ["constructor", "__proto__", "toString"];
+  kiri.on(lf({ files: names.map((n) => ({ path: n, size: 1, status: "changed", folded: true, count: 2 })) }));
+  eq(rowsOf().length, 3, "rows");
+  for (const n of names) {
+    const n0 = sent.length;
+    document.querySelector(`#content .lf-row[data-lfp="${n}"]`).click();
+    eq([sent.length, sent[sent.length - 1].prefix], [n0 + 1, n], "child requested " + n);
+    kiri.on(lf({ prefix: n, files: [{ path: n + "/x", size: 1, status: "changed", folded: false, count: 1 }] }));
+    eq(document.querySelector(`#content .lf-row[data-lfp="${n}/x"]`) !== null, true, "child shown " + n);
+  }
+});
+t("an error reply with a prefix keeps the rows and shows the error inline", () => {
+  fresh();
+  kiri.on(lf({ files: quick }));
+  rowsOf()[0].click();
+  kiri.on(lf({ prefix: "etc", error: "boom" }));
+  eq(rowsOf().length, 3, "rows still there");
+  eq(document.querySelector("#content .lf-panel").textContent.includes("boom"), true, "inline error");
+  rowsOf()[0].click(); rowsOf()[0].click();
+  eq(sent[sent.length - 1].prefix, "etc", "retried");
+});
+t("a panel-level error is cleared and retried when the row is clicked again", () => {
+  fresh();
+  kiri.on(lf({ error: "layer contents unavailable" }));
+  eq(document.querySelector("#content .lf-panel").textContent.includes("Layer contents unavailable"), true, "error");
+  layerRow(DG).click(); layerRow(DG).click();
+  const n = sent.length;
+  eq(sent[n - 1].cmd, "layerfiles", "asked again");
+  eq(document.querySelector("#content .lf-panel").textContent.includes("Layer contents unavailable"), false, "cleared");
+});
+t("a stale reply for another image name is ignored", () => {
+  fresh();
+  kiri.on(lf({ name: "other:2", files: quick }));
+  eq(rowsOf().length, 0, "no rows from another image");
+  kiri.on(lf({ files: quick }));
+  eq(rowsOf().length, 3, "own reply lands");
+});
 report(R);
