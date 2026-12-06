@@ -778,7 +778,7 @@ fn layer_files_in(store: &kiri_image::Store, name: &str, digest: &str, classify:
             json!({"path": r.path, "size": r.size, "status": status, "folded": r.folded, "count": r.count})
         })
         .collect();
-    Ok(json!({"name": name, "digest": digest, "files": files, "truncated": truncated, "classified": classify}))
+    Ok(json!({"name": name, "digest": digest, "prefix": prefix, "files": files, "truncated": truncated, "classified": classify}))
 }
 
 /// An image in the store by name or ID, with a manifest made from its layers

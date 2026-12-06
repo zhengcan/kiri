@@ -1703,7 +1703,21 @@ button.st-chip { cursor: pointer; } button.st-chip:hover { border-color: color-m
 .bl-lgroup { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; margin-bottom: 12px; }
 .bl-lhead { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: var(--fs); }
 .bl-layer { display: grid; grid-template-columns: 22px minmax(0, 1fr) 120px; gap: 10px; align-items: center; padding: 6px 12px; }
-.bl-layer + .bl-layer { border-top: 1px solid var(--line); }
+.bl-layer + .bl-layer, .lf-panel + .bl-layer { border-top: 1px solid var(--line); }
+.bl-layer[data-lf] { cursor: pointer; }
+.bl-layer[data-lf]:hover { background: var(--raised); }
+.lf-panel { display: grid; gap: 6px; padding: 8px 12px 10px 44px; border-top: 1px solid var(--line); background: var(--raised); font-size: var(--fs-small); }
+.lf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lf-bar button { padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); font: var(--fs-small) var(--ui-font); cursor: pointer; }
+.lf-bar button[aria-pressed="true"] { background: var(--panel); color: var(--text); }
+.lf-bar button:disabled { opacity: .45; cursor: default; }
+.lf-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 70px 110px; gap: 10px; align-items: center; font-family: var(--mono-font); }
+.lf-row[data-lfx] { cursor: pointer; }
+.lf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-n, .lf-sz { color: var(--muted); text-align: var(--end); }
+.lf-st.added { color: var(--moss); }
+.lf-st.removed { color: var(--red-text); }
+.lf-more { justify-self: start; border: 0; background: none; color: var(--blue); font: var(--fs-small) var(--ui-font); cursor: pointer; }
 .bl-layer .bl-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bl-layer.cfgline .bl-by, .bl-layer.base .bl-by { color: var(--muted); }
 .bl-ln { font: var(--fs-small) var(--mono-font); text-align: var(--end); }
@@ -3006,7 +3020,7 @@ const VM = LINUX ? "Engine" : "Linux VM";
 const shareOn = () => !!(ui.status?.share ?? ui.status?.dev);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const ui = { acting: new Map(), gacting: new Map(), running: new Set(), launched: new Map(), runWatch: new Map(), need: null, probed: new Map(), probing: new Set(), why: new Map(), startErr: {}, fixed: null, openTab: null, listening: new Map(), starting: new Map(), scans: new Map(), scanf: { sev: "", fix: false, own: false }, view: "containers", vm: "stopped", containers: [], images: [], volumes: [], volSizes: {}, volSizesLoading: false, volSizesAt: 0, volSizesKey: "", volSizesInFlight: 0, networks: [], sort: { images: { key: "pulled", desc: true } }, filter: "", suffix: "kiri.localhost", collapsed: new Set(), res: null, resDraft: {}, storage: null, stErr: "", stReclaiming: false, stReclaimed: null, stPruning: false, stPruned: null, bset: null, bsetDraft: null, vmnet: null, shellPath: null, shellPathBusy: false, proxy: null, pxDraft: {}, rports: null, rpDraft: {}, rpAt: 0, regcfg: null, regBase: null, regDraft: { insecure: [], mirrors: [] }, regAdd: { insecure: "", mirrors: "" }, dockersock: null, sockTaking: false, ctxSwitching: false,
+const ui = { lf: {}, acting: new Map(), gacting: new Map(), running: new Set(), launched: new Map(), runWatch: new Map(), need: null, probed: new Map(), probing: new Set(), why: new Map(), startErr: {}, fixed: null, openTab: null, listening: new Map(), starting: new Map(), scans: new Map(), scanf: { sev: "", fix: false, own: false }, view: "containers", vm: "stopped", containers: [], images: [], volumes: [], volSizes: {}, volSizesLoading: false, volSizesAt: 0, volSizesKey: "", volSizesInFlight: 0, networks: [], sort: { images: { key: "pulled", desc: true } }, filter: "", suffix: "kiri.localhost", collapsed: new Set(), res: null, resDraft: {}, storage: null, stErr: "", stReclaiming: false, stReclaimed: null, stPruning: false, stPruned: null, bset: null, bsetDraft: null, vmnet: null, shellPath: null, shellPathBusy: false, proxy: null, pxDraft: {}, rports: null, rpDraft: {}, rpAt: 0, regcfg: null, regBase: null, regDraft: { insecure: [], mirrors: [] }, regAdd: { insecure: "", mirrors: "" }, dockersock: null, sockTaking: false, ctxSwitching: false,
   imp: { sources: null, source: null, inv: null, picked: { images: new Set(), volumes: new Set(), containers: new Set() }, steps: {}, running: false, summary: "" },
   upd: null, engineStale: null, staleHidden: false, restarting: null,
   forgeCheck: null, forgeUpdating: false, forgeUpdatingTarget: "", forgeCardHidden: false, forgeHiddenVer: "", forgeSnoozing: false, forgeJustUpdated: null,
@@ -7211,6 +7225,7 @@ function renderImages() {
 // An image's page: Images › name, with its layers and settings read from Kiri's store.
 function openImage(name) {
   ui.imgd = { name, layers: null };
+  ui.lf = {};
   send("imagelayers", { name });
   render();
 }
@@ -7235,7 +7250,7 @@ function renderImageDetail() {
       <button role="tab" data-imgtab="layers" aria-selected="${d.tab !== "security"}">${tr("Layers")}</button>
       <button role="tab" data-imgtab="security" aria-selected="${d.tab === "security"}">${tr("Security")}</button>
     </div>
-    ${d.tab === "security" ? scanView(i, { own: tr("this image") }) : layersView(d.layers, null, { own: tr("Added in this image"), base: tr("From its base image"), id: i.Id })}`;
+    ${d.tab === "security" ? scanView(i, { own: tr("this image") }) : layersView(d.layers, null, { own: tr("Added in this image"), base: tr("From its base image"), id: i.Id, name: d.name })}`;
   const imgdKey = `${d.name}|${d.tab || "layers"}|${ui.scanf.sev}|${ui.scanf.fix ? 1 : 0}|${ui.scanf.own ? 1 : 0}|${ui.scans.get(i.Id)?.open ?? ""}`;
   if (c.dataset.imgd === imgdKey && c.firstElementChild?.classList.contains("dhead")) {
     if (html === c._imgdHtml || hasSelectionIn(c)) return;
@@ -7633,11 +7648,13 @@ function layersView(L, plat, words) {
   const big = Math.max(...real.map((l) => l.size || 0), 1);
   const plats = L.images.length > 1 ? `<span class="bl-plats">${L.images.map((i) => `<button data-blplat="${esc(i.platform)}" aria-pressed="${i === im}">${esc(i.platform)}</button>`).join("")}</span>` : `<span class="muted">${esc(im.platform)}</span>`;
   const mat = (L.materials || []).map((m) => (m.URI || "").match(/^pkg:docker\/([^?]+)/)?.[1]).filter(Boolean);
+  words = { ...words, name: words.name || im.config_digest };
   const row = (l, i) => {
     const pct = Math.round(((l.size || 0) / big) * 100);
-    return `<div class="bl-layer${l.empty ? " cfgline" : ""}${l.base ? " base" : ""}" title="${esc(l.digest || tr("no layer: this line only changes the image's settings"))}">
+    const lfOn = l.digest && !l.empty;
+    return `<div class="bl-layer${l.empty ? " cfgline" : ""}${l.base ? " base" : ""}"${lfOn ? ` data-lf="${esc(l.digest)}" data-lfname="${esc(words.name || "")}" role="button" aria-expanded="${!!ui.lf[l.digest]?.shown}"` : ""} title="${esc(l.digest || tr("no layer: this line only changes the image's settings"))}">
       <span class="bl-ln muted">${i + 1}</span><span class="bl-by mono">${esc(l.by || tr("(no description)"))}</span>
-      ${l.empty ? `<span class="bl-lsz muted">${tr("settings")}</span>` : `<span class="bl-lsz"><span>${size(l.size)}</span><span class="track"><i style="width:${Math.max(2, pct)}%"></i></span></span>`}</div>`;
+      ${l.empty ? `<span class="bl-lsz muted">${tr("settings")}</span>` : `<span class="bl-lsz"><span>${size(l.size)}</span><span class="track"><i style="width:${Math.max(2, pct)}%"></i></span></span>`}</div>${lfOn && ui.lf[l.digest]?.shown ? lfPanel(l.digest) : ""}`;
   };
   const group = (title, note, rows) => rows.length ? `<div class="bl-lgroup"><div class="bl-lhead"><b>${title}</b><span class="muted">${note}</span></div>${rows.join("")}</div>` : "";
   const lines = im.layers.map((l, i) => ({ l, i }));
@@ -7662,6 +7679,51 @@ function layersView(L, plat, words) {
       ${kv(tr("Environment"), env.map(esc).join("<br>"))}${kv(tr("Labels"), labels.map(([k, v]) => `${esc(k)}=${esc(v)}`).join("<br>"))}
     </div>`;
 }
+
+// The files one layer changes, opened under its row. "0" asks for the quick
+// statuses, "1" for added/modified/removed against the layers below.
+const lfStatus = (s) => ({ changed: tr("Changed"), added: tr("Added"), modified: tr("Modified"), removed: tr("Removed"), meta: tr("Metadata changed") })[s] || s;
+function lfAsk(d, prefix, classify) { send("layerfiles", { name: ui.lf[d].name, source: d, id: classify ? "1" : "0", prefix }); }
+function lfRedraw() { if (ui.view === "images") render(); else if (ui.view === "builds") renderBuilds(); }
+
+function lfPanel(d) {
+  const f = ui.lf[d];
+  const chip = (k, label) => `<button data-lfd="${esc(d)}" data-lff="${k}" aria-pressed="${f.filter === k}"${(k === "added" || k === "modified") && !f.classified ? " disabled" : ""}>${label}</button>`;
+  const list = (prefix, depth) => {
+    const rows = (prefix ? f.kids[prefix] : f.rows) || [];
+    const shown = rows.filter((r) => !f.filter || r.status === f.filter), cap = f.limit[prefix] || 100;
+    const out = shown.slice(0, cap).map((r) => {
+      const open = r.folded && r.count > 0 && f.open.has(r.path);
+      const nm = r.path.slice(prefix ? prefix.length + 1 : 0) + (r.folded && r.count > 0 ? "/**" : "");
+      return `<div class="lf-row" data-lfp="${esc(r.path)}"${r.folded && r.count > 0 ? ` data-lfx="${esc(d)}" aria-expanded="${open}"` : ""}>
+        <span class="lf-name" style="padding-inline-start:${depth * 14}px" title="${esc(r.path)}">${r.folded && r.count > 0 ? (open ? "▾ " : "▸ ") : ""}${esc(nm)}</span>
+        <span class="lf-n">${r.folded && r.count > 0 ? trn(r.count, "{n} file", "{n} files") : ""}</span><span class="lf-sz">${size(r.size)}</span><span class="lf-st ${r.status}">${lfStatus(r.status)}</span></div>${open ? list(r.path, depth + 1) : ""}`;
+    }).join("");
+    return out + (shown.length > cap ? `<button class="lf-more" data-lfd="${esc(d)}" data-lfmore="${esc(prefix)}">${tr("Show more")}</button>` : "");
+  };
+  const body = f.err ? `<p class="bl-none">${esc(f.err === "layer contents unavailable" ? tr("Layer contents unavailable") : f.err)}</p>`
+    : f.rows ? list("", 0) + (f.truncated ? `<span class="muted">${tr("Only the first entries are shown.")}</span>` : "") : "";
+  return `<div class="lf-panel" data-key="lf-${esc(d)}"><div class="lf-bar">${chip("", tr("All"))}${chip("added", tr("Added"))}${chip("modified", tr("Modified"))}${chip("removed", tr("Removed"))}${!f.classified && !f.err ? `<span class="muted">${tr("Analyzing…")}</span>` : ""}</div>${body}</div>`;
+}
+
+document.addEventListener("click", (ev) => {
+  const t = (q) => ev.target.closest(q);
+  let el;
+  if ((el = t("[data-lff]"))) { ui.lf[el.dataset.lfd].filter = el.dataset.lff; lfRedraw(); }
+  else if ((el = t("[data-lfmore]"))) { const f = ui.lf[el.dataset.lfd], p = el.dataset.lfmore; f.limit[p] = (f.limit[p] || 100) + 100; lfRedraw(); }
+  else if ((el = t("[data-lfx]"))) {
+    const f = ui.lf[el.dataset.lfx], p = el.dataset.lfp;
+    if (f.open.has(p)) f.open.delete(p);
+    else { f.open.add(p); if (!f.kids[p]) lfAsk(el.dataset.lfx, p, f.classified); }
+    lfRedraw();
+  }
+  else if ((el = t("[data-lf]")) && !t(".lf-panel")) {
+    const d = el.dataset.lf, f = ui.lf[d] || (ui.lf[d] = { name: el.dataset.lfname, rows: null, classified: false, filter: "", open: new Set(), kids: {}, limit: {}, shown: false, err: "" });
+    f.shown = !f.shown;
+    if (f.shown && !f.rows && !f.err) lfAsk(d, "", false);
+    lfRedraw();
+  }
+});
 
 // Security: the image a build made, scanned with Grype once it's in Kiri.
 function blSecurity() {
@@ -9894,6 +9956,23 @@ window.kiri = {
         ui.scans.set(e.name, x); rerenderScan(); break;
       }
       case "scanhistory": { const x = ui.scans.get(e.name) || {}; x.history = e.scans || []; x.histErr = e.error || null; ui.scans.set(e.name, x); rerenderScan(); break; }
+      case "layerfiles": {
+        const f = ui.lf[e.digest];
+        if (!f) break;
+        if (e.error) { f.err = e.error; lfRedraw(); break; }
+        const p = e.prefix || "", cur = p ? f.kids[p] : f.rows;
+        if (e.classified && !cur && !p) break;
+        if (cur && !e.classified && f.classified) break;
+        if (!cur) { if (p) f.kids[p] = e.files; else f.rows = e.files; }
+        else {
+          const at = new Map(cur.map((r, i) => [r.path, i]));
+          for (const r of e.files) at.has(r.path) ? Object.assign(cur[at.get(r.path)], r) : cur.push(r);
+        }
+        if (!p) { f.truncated = !!e.truncated; if (!e.classified) lfAsk(e.digest, "", true); }
+        if (!p && e.classified) { f.classified = true; for (const o of f.open) lfAsk(e.digest, o, true); }
+        lfRedraw();
+        break;
+      }
       case "imagelayers": if (ui.imgd?.name === e.name) { ui.imgd.layers = e; if (ui.view === "images") render(); } break;
       case "buildlayers": if (ui.bl.sel?.id === e.id && (!e.source || (ui.bl.sel?.source || "") === e.source)) {
         if (e.status && blKind(e.status) === "run" && blKind(ui.bl.sel.status) !== "run") break;

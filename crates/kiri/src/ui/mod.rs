@@ -3039,7 +3039,7 @@ fn handle_with(
                         l["type"] = "layerfiles".into();
                         l
                     }
-                    Err(e) => serde_json::json!({"type": "layerfiles", "name": name, "digest": digest, "error": e.to_string()}),
+                    Err(e) => serde_json::json!({"type": "layerfiles", "name": name, "digest": digest, "prefix": prefix, "classified": classify, "error": e.to_string()}),
                 }.to_string())
             });
             Ok(())
