@@ -7682,7 +7682,7 @@ function layersView(L, plat, words) {
 
 // The files one layer changes, opened under its row. "0" asks for the quick
 // statuses, "1" for added/modified/removed against the layers below.
-const lfStatus = (s) => ({ changed: tr("Changed"), added: tr("Added"), modified: tr("Edited"), removed: tr("Removed"), meta: tr("Metadata changed") })[s] || s;
+const lfStatus = (s) => ({ changed: tr("Changed"), added: tr("Added"), modified: tr("Updated"), removed: tr("Removed"), meta: tr("Metadata changed") })[s] || s;
 function lfAsk(d, prefix, classify) { send("layerfiles", { name: ui.lf[d].name, source: d, id: classify ? "1" : "0", prefix }); }
 const lfState = (d, name) => ui.lf[d]?.name === name ? ui.lf[d] : null;
 function lfRedraw() { if (ui.view === "images") render(); else if (ui.view === "builds") renderBuilds(); }
@@ -7705,7 +7705,7 @@ function lfPanel(d) {
   };
   const note = f.err ? `<p class="bl-none">${esc(f.err === "layer contents unavailable" ? tr("Layer contents unavailable") : f.err)}</p>` : "";
   const body = note + (f.rows ? list("", 0) + (f.truncated ? `<span class="muted">${tr("Only the first entries are shown.")}</span>` : "") : "");
-  return `<div class="lf-panel" data-key="lf-${esc(d)}"><div class="lf-bar">${chip("", tr("All"))}${chip("added", tr("Added"))}${chip("modified", tr("Edited"))}${chip("removed", tr("Removed"))}${!f.classified && !f.err ? `<span class="muted">${tr("Analyzing…")}</span>` : ""}</div>${body}</div>`;
+  return `<div class="lf-panel" data-key="lf-${esc(d)}"><div class="lf-bar">${chip("", tr("All"))}${chip("added", tr("Added"))}${chip("modified", tr("Updated"))}${chip("removed", tr("Removed"))}${!f.classified && !f.err ? `<span class="muted">${tr("Analyzing…")}</span>` : ""}</div>${body}</div>`;
 }
 
 document.addEventListener("click", (ev) => {
